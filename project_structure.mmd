@@ -1,0 +1,74 @@
+flowchart TD
+    DB["Babies_GE"] --> RF
+    subgraph Train["Make Models"]
+        direction LR
+        %%abs_top, abs_bot, status_seq -> dlvideo, dltrue
+        %% Nodes
+        FDS["FileDatastore"]
+        PartFDS["3 Partitioned FileDatastores"]
+        ReadAll["readall"]
+        dlvideo["{dlvideoSet}"]
+        dltrue["{dltrueSet}"]
+        train["trainModel({models},{minibatchQueues})"]
+
+        subgraph MBQs["Minibatchqueue Construction"]
+            direction LR
+            MBQFunc["minibatchSize(length, downsampleRate)"]
+            minibatchQueues["3 Partitioned {minibatchQueues(length, downsampleRate)}"]
+            subgraph Sampling["Sampling"]
+                direction TD
+                sampleDatastore["sampleDatastore(length, downsampleRate, dlvideoSet, dltrueSet)"]
+                extractSample["@extractSample(startIdx, length, downsampleRate, dlvideoSet, dltrueSet)"]
+            end
+        end
+
+        %% Subgraph for Read Functions
+        subgraph RF["ReadFcn"]
+            direction LR
+            RF1["@absImg"]
+            RF2["@diffImg(refFrameIdx)"]
+        end
+
+        subgraph Part["Partition"]
+            direction LR
+            Part1["makeSplit(seed, cases, trainSplit, valSplit)"]
+            Part2["trainCases, valCases, testCases"]
+        end
+
+        RF --> FDS
+        FDS --> Part
+
+        Part1 --> Part2
+        Part --> PartFDS
+
+        PartFDS --> ReadAll
+
+        ReadAll --> dlvideo
+        ReadAll --> dltrue
+
+        dlvideo --> Sampling
+        dltrue --> Sampling
+
+        extractSample --> sampleDatastore
+
+        sampleDatastore --> minibatchQueues
+        MBQFunc --> minibatchQueues
+
+        minibatchQueues --> train
+
+    end
+
+    badmodels["{untrainedModels}"] --> train
+    train --> models["{trainedModels}"]
+    models --> run["runModels()"]
+    testCases["Test_Cases"] --> run
+    run --> testResults["Test_Results"]
+
+    %% Styling
+    classDef db fill:#e3f2fd,stroke:#1565c0,stroke-width:2px;
+    classDef store fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px;
+    classDef func fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
+
+    class DB,dlvideo,dltrue,testCases,testResults db;
+    class FDS,PartFDS,minibatchQueues,models,badmodels store;
+    class RF1,RF2,Part1,Part2,ReadAll,sampleDatastore,extractSample,MBQFunc,train,run func;

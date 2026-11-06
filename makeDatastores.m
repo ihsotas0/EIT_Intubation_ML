@@ -1,5 +1,4 @@
 function [train_ads, val_ads, test_ads] = makeDatastores(filepath,train_size,val_size,seed)
-
 %% Make main fileDatastore
 
 % datastoreRead converts to td-EIT, makes one-hot tensor for labels,

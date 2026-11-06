@@ -13,7 +13,8 @@ seed = 1;
 
 %% Make miniBatchQueues
 
-format_x = "SSTSBC";
+%format_x = "SSTSBC";
+format_x = "SSTBC";
 format_y = "CTB";
 miniBatchSize = 100;
 
@@ -35,12 +36,7 @@ mbqTest = minibatchqueue(test_ds, ...
 
 %% Train models
 
-models = {'diff_3d_cnn_lstm_seq_to_seq_726k',...
-          'diff_3d_cnn_lstm_seq_to_seq_398k',...
-          'diff_3d_cnn_lstm_seq_to_seq_183k',...
-          'diff_3d_cnn_lstm_seq_to_seq_100k',...
-          'diff_3d_cnn_lstm_seq_to_seq_51k',...
-          'diff_3d_cnn_lstm_seq_to_seq_30k',};
+models = {'diff_726k_3d_for_2_cnn_layers','diff_726k_3d_for_gpool','diff_3d_cnn_lstm_seq_to_seq_726k'};
 
 for i=models
     model_name = i{1};
@@ -52,7 +48,7 @@ for i=models
     net = net.(model_name);
     
     options = trainingOptions("adam", ...
-        MaxEpochs=100, ...
+        MaxEpochs=250, ...
         Metrics = "accuracy", ...
         InitialLearnRate=0.001, ...
         MiniBatchSize=miniBatchSize, ...
@@ -73,72 +69,72 @@ for i=models
 
 end
 
-%% Transform basic arrayDatastore from tensors to dlarray format
-
-format_x = "SSTSC";
-format_y = "CT";
-
-dl_ads = transform(ads, @(x) {dlarray(x{1}, format_x), ...
-    dlarray(x{2}, format_y)});
-
-%% Test network
-
-labels = ["Regular Intubate", ...
-          "Left Intubate", ...
-          "Right Intubate", ...
-          "Esoph Intubate"];
-
-correct = 0;
-total = 0;
-
-allPredicted = [];
-allTrue = [];
-
-reset(mbqTest);
-
-while hasdata(mbqTest)
-
-    [X, Y] = next(mbqTest);
-
-    YPred = predict(train_net, X);
-
-    YPred = extractdata(YPred);
-    Y = extractdata(Y);
-
-    % Find predicted class for each frame
-    [~, predictedClass] = max(YPred, [], 1);
-
-    % Find true class for each frame
-    
-    % As is explained in makeDiffImg.m, the Y are accidentally 39 frames
-    % long, which has been fixed. This didn't impact the training for some
-    % reason. Probably something to do with LSTM training in MATLAB.
-    
-    [~, trueClass] = max(Y(:,:,1:end-1), [], 1);
-
-    % Remove singleton class dimension
-    predictedClass = squeeze(predictedClass);
-    trueClass = squeeze(trueClass);
-
-    % Count correct predictions
-    correct = correct + sum(predictedClass == trueClass, 'all');
-    total = total + numel(trueClass);
-
-    % Store for confusion matrix
-    allPredicted = [allPredicted; predictedClass(:)];
-    allTrue = [allTrue; trueClass(:)];
-end
-
-% Overall accuracy
-accuracy = correct / total;
-
-fprintf('Accuracy: %.2f%%\n', accuracy * 100);
-
-% Confusion matrix
-trueLabels = categorical(allTrue, 1:4, labels);
-predictedLabels = categorical(allPredicted, 1:4, labels);
-
-figure;
-confusionchart(trueLabels, predictedLabels);
-title(sprintf('726k Parameter Model Frame Classification Accuracy: %.2f%%', accuracy * 100));
-
+% %% Transform basic arrayDatastore from tensors to dlarray format
+% 
+% format_x = "SSTSC";
+% format_y = "CT";
+% 
+% dl_ads = transform(ads, @(x) {dlarray(x{1}, format_x), ...
+%     dlarray(x{2}, format_y)});
+% 
+% %% Test network
+% 
+% labels = ["Regular Intubate", ...
+%           "Left Intubate", ...
+%           "Right Intubate", ...
+%           "Esoph Intubate"];
+% 
+% correct = 0;
+% total = 0;
+% 
+% allPredicted = [];
+% allTrue = [];
+% 
+% reset(mbqTest);
+% 
+% while hasdata(mbqTest)
+% 
+%     [X, Y] = next(mbqTest);
+% 
+%     YPred = predict(train_net, X);
+% 
+%     YPred = extractdata(YPred);
+%     Y = extractdata(Y);
+% 
+%     % Find predicted class for each frame
+%     [~, predictedClass] = max(YPred, [], 1);
+% 
+%     % Find true class for each frame
+% 
+%     % As is explained in makeDiffImg.m, the Y are accidentally 39 frames
+%     % long, which has been fixed. This didn't impact the training for some
+%     % reason. Probably something to do with LSTM training in MATLAB.
+% 
+%     [~, trueClass] = max(Y(:,:,1:end-1), [], 1);
+% 
+%     % Remove singleton class dimension
+%     predictedClass = squeeze(predictedClass);
+%     trueClass = squeeze(trueClass);
+% 
+%     % Count correct predictions
+%     correct = correct + sum(predictedClass == trueClass, 'all');
+%     total = total + numel(trueClass);
+% 
+%     % Store for confusion matrix
+%     allPredicted = [allPredicted; predictedClass(:)];
+%     allTrue = [allTrue; trueClass(:)];
+% end
+% 
+% % Overall accuracy
+% accuracy = correct / total;
+% 
+% fprintf('Accuracy: %.2f%%\n', accuracy * 100);
+% 
+% % Confusion matrix
+% trueLabels = categorical(allTrue, 1:4, labels);
+% predictedLabels = categorical(allPredicted, 1:4, labels);
+% 
+% figure;
+% confusionchart(trueLabels, predictedLabels);
+% title(sprintf('726k Parameter Model Frame Classification Accuracy: %.2f%%', accuracy * 100));
+% 
