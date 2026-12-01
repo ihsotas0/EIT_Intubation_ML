@@ -1,0 +1,189 @@
+Functions:
+
+
+
+
+
+Try tanh(), 1x1x1 stride, hyperparameter tuning, make presentation for
+Jennifier, improve code documentation
+
+I have an arrayDatastore, ds, where ans = read(ds) is a 1x2 cell array, where:
+
+ans{1} = tensor with shape 48x48x38x2 (input data, SSTS) ans{2} = tensor with
+shape 4x38 (output data, CT)
+
+My goal is 3D video sequence-to-sequence classification. I want to expand the
+data by including subsequences of the 3D videos for training. Basically, for
+each video tensor, I want to generate many new videos and have them be available
+for training (where they are only generated on-the-fly). These many new videos
+will be all the contiguous subsequences of the video with lengths in the range
+[a,b], where a < b, b = the total number of frames per 3D video, which is the
+same for each in the original datastore (38). For example, a 38 frame video has
+29 ten-frame long contiguous subsequences.
+
+I want a minibatchqueue to be set up for ds, where the minibatchsize groups
+similar length contiguous subsequences (for example, if there are 2000, 38-frame
+long videos in the new transformed datastore, it will group them into
+minibatches of size 100; and if there are 4000, 37-frame long videos, it will
+group them into minibatches of size 100, and so on).
+
+The cleanest approach is to create a lazy, transformed datastore that generates
+one contiguous subsequence at a time, then use a separate mini-batch queue for
+each subsequence length.
+
+There are two important details in your case:
+
+- Your input has size $48\times48\times38\times2$, and your target has size
+$4\times38$. When you extract frames $s:e$, extract the same frame range from
+both tensors. - A standard `minibatchqueue` does not automatically group
+arbitrary variable-length sequences by length. To get batches containing only
+sequences of the same length, you should bucket the sequences by length.
+
+For a sequence of $T=38$ frames, the number of contiguous subsequences of length
+$L$ is
+
+$$ N_L = T-L+1. $$
+
+For example, length 10 gives $38-10+1=29$ subsequences per original video.
+
+## Recommended design
+
+I would use a custom indexed datastore that represents each training example by
+three integers:
+
+$$ (\text{video index},\ \text{subsequence start},\ \text{length}). $$
+
+It generates the actual input and target tensors only when MATLAB reads that
+example. Then create one queue per length, or one queue per length bucket, with
+`MiniBatchSize=100`.
+
+For each length $L$, you have:
+
+$$ N_{\text{examples},L} = N_{\text{videos}}(38-L+1). $$
+
+For example, with 2,000 original videos:
+
+| Subsequence length | Subsequences per video | Total examples | | --- | --- |
+--- | | 38 | 1 | 2,000 | | 37 | 2 | 4,000 | | 10 | 29 | 58,000 |
+
+These counts assume every contiguous subsequence is included.
+
+### Why not just use `transform(ds,...)`?
+
+A normal `transform` function transforms each read result into another result;
+it is not a general mechanism for expanding one read into multiple independent
+datastore observations. Returning a cell array containing all subsequences would
+leave you needing another step to unpack them into individual training examples.
+
+A custom datastore can handle that expansion naturally. MATLAB also supports
+custom datastores for deep learning workflows. MATLAB
+
++1
+
+## MATLAB implementation
+
+The following pattern assumes your original videos are available as cell arrays
+`XVideos` and `YVideos`, where each cell contains one video and its
+corresponding target sequence. This makes it easy to index videos without
+repeatedly scanning the original datastore.
+
+### 1. Create a lazy subsequence datastore for one length
+
+matlab ``` function dsL = makeSubsequenceDatastore(XVideos, YVideos, L)
+
+    N = numel(XVideos); T = 38;
+
+    % Metadata only: [video index, start frame] nStarts = T - L + 1;
+
+    videoIdx = repelem((1:N)', nStarts); startIdx = repmat((1:nStarts)', N, 1);
+
+    indices = [videoIdx, startIdx];
+
+    % Each row specifies one subsequence. dsIdx = arrayDatastore(indices, ...
+        "IterationDimension", 1);
+
+    % Generate the actual tensors when read. dsL = transform(dsIdx, ...
+        @(idx) extractSubsequence(idx, XVideos, YVideos, L));
+end
+
+function out = extractSubsequence(idx, XVideos, YVideos, L)
+
+    % Accommodate the index representation returned by the datastore. if
+    iscell(idx)
+        idx = idx{1};
+    end
+
+    video = idx(1); startFrame = idx(2); frames = startFrame:(startFrame + L -
+    1);
+
+    X = XVideos{video}; Y = YVideos{video};
+
+    Xsub = X(:,:,frames,:); Ysub = Y(:,frames);
+
+    out = {Xsub, Ysub};
+end ```
+
+Here, `indices` stores only the metadata for the subsequences, not copies of the
+video tensors. `extractSubsequence` generates each example when the transformed
+datastore reads it.
+
+Note: The exact shape of `idx` returned by `arrayDatastore` depends on how the
+index datastore is configured. Verify it with `preview(dsIdx)` and adjust the
+small index-handling section if needed.
+
+### 2. Create a separate `minibatchqueue` for each length
+
+matlab ``` a = 10; b = 38; miniBatchSize = 100;
+
+queues = cell(b-a+1, 1);
+
+for L = a:b
+
+    dsL = makeSubsequenceDatastore(XVideos, YVideos, L);
+
+    queues{L-a+1} = minibatchqueue(dsL, ...
+        MiniBatchSize=miniBatchSize, ... PartialMiniBatch="return");
+end ```
+
+Each queue now contains subsequences of exactly one length, so you do not need
+to pad sequences to mix different lengths.
+
+For example:
+
+- `queues{1}` handles length-10 sequences when `a = 10`. - `queues{end}` handles
+length-38 sequences. - Each queue returns batches of up to 100 examples.
+
+### 3. Train using the queues
+
+You can iterate over each length-specific queue:
+
+matlab ``` for L = a:b
+
+    mbq = queues{L-a+1}; reset(mbq);
+
+    while hasdata(mbq)
+        [XBatch, YBatch] = next(mbq);
+
+        % Forward pass, loss, gradients, and optimizer update % for your
+        sequence-to-sequence model.
+    end
+end ```
+
+This illustrates the data-loading structure; your training loop will need to
+handle the model's required tensor formats and any desired mixing of sequence
+lengths during training.
+
+## One design decision worth considering
+
+The example above processes all batches of one length before moving to the next.
+If you want to avoid training on all short sequences first and all long
+sequences later, shuffle each queue at the start of an epoch and interleave
+batches from different queues.
+
+Also, `minibatchqueue` can return a final partial batch. If you require exactly
+100 examples in every batch, use `PartialMiniBatch="discard"` instead,
+understanding that some examples will be omitted from that pass.
+
+My recommendation: Use indexed, on-the-fly subsequence generation plus
+length-specific queues. This avoids storing the expanded dataset and gives you
+explicit control over sequence lengths and batch composition.

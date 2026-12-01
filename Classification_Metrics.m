@@ -3,8 +3,8 @@ clc
 close all
 
 %% Extract underlying data
-load best_result.mat
-dltruth    = dltruth(:,:,2:end);
+% load best_result.mat
+% dltruth    = dltruth(:,:,2:end);
 labels     = ["Regular Intubate"; "Left Intubate"; "Right Intubate"; "Esoph Intubate"];
 numClasses = size(labels,1);
 
@@ -21,6 +21,8 @@ truthClass = truthClass(:);
 predLabel  = labels(predClass);
 truthLabel = labels(truthClass);
 
+%% Accuracy
+accuracy = sum(predClass == truthClass) / numel(truthClass)
 
 %% Confusion Matrix
 
@@ -29,13 +31,13 @@ C = confusionmat(truthClass,predClass);
 figure
     cm = confusionchart(C, labels);
     cm.Normalization = "absolute";
+    cm.Normalization = "row-normalized";
     cm.RowSummary = "row-normalized";
     cm.ColumnSummary = "column-normalized";
     sortClasses(cm,'descending-diagonal')
+    cm.RowSummary = "off";
+    cm.ColumnSummary = "off";
     title('Confusion Matrix')
-
-%% Accuracy
-accuracy = sum(predClass == truthClass) / numel(truthClass);
 
 %% Class-wise metrics
 precision   = zeros(numClasses,1);

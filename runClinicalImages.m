@@ -17,8 +17,8 @@ load trained_models/diff_726k_2d.mat train_net
 model_name = '726k_2d';
 
 %% Run
-data_path = '/run/user/1000/gvfs/smb-share:server=ripoff.math.colostate.edu,share=eit/Programs/EIT_Intubation_ML/Testing_Images/Piglets';
-result_path = '/home/jonah/Documents/Projects/EIT_Intubation_ML/Testing_Results_Auto/Piglets';
+data_path = '/run/user/1000/gvfs/smb-share:server=ripoff.math.colostate.edu,share=eit/Programs/EIT_Intubation_ML/Testing_Images/Clinical_Tests/';
+result_path = '/home/jonah/Documents/Projects/EIT_Intubation_ML/Testing_Results_Auto/Clinical_Tests/';
 
 % Case case folders
 case_list = {dir(data_path).name}';
@@ -44,7 +44,7 @@ function getAndSaveResults(c, casePath, mat_file, train_net, model_name, result_
     labels = repmat("Reg Intubate",size(abs_top,3),1);
 
     refFrameIdx = sscanf(regexp(mat_file, 'Ref_(\d+)', 'match', 'once'), 'Ref_%d');
-    [dlvideo, dltruth, dlpred, fig] = runModel(train_net,real(abs_top),real(abs_bot),refFrameIdx,labels);
+    [dlvideo, dltruth, dlpred, fig, accuracy, precisionAvg, recallAvg, specificityAvg, f1Avg, precision, recall, specificity, f1, AUC] = runModel(train_net,real(abs_top),real(abs_bot),refFrameIdx,labels);
     
     % Lazy code
     caseResultPathPng = fullfile(result_path, c{1}, sprintf("%s_bot_ref_%d_result.png",model_name,refFrameIdx));
@@ -54,5 +54,6 @@ function getAndSaveResults(c, casePath, mat_file, train_net, model_name, result_
     pause(1)
     exportapp(fig, caseResultPathPng)
     close(fig)
-    save(caseResultPathMat,"dlvideo","dltruth","dlpred")
+    save(caseResultPathMat,"dlvideo","dltruth","dlpred", "accuracy", ...
+        "precisionAvg", "recallAvg", "specificityAvg", "f1Avg", "precision", "recall", "specificity", "f1", "AUC")
 end
